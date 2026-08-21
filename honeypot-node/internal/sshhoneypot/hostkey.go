@@ -10,10 +10,6 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-// ensureHostKey creates a persistent ed25519 SSH host key at path if one
-// doesn't already exist. A stable host key matters here: attackers (and
-// their tooling) sometimes flag/skip hosts whose key changes between scans,
-// which would make the honeypot easier to fingerprint as ephemeral/fake.
 func ensureHostKey(path string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil // already exists

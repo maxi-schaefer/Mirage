@@ -2,14 +2,6 @@ package sshhoneypot
 
 import "strings"
 
-// StubResponder is a placeholder ResponseFunc used until the node is wired
-// up to the Manager's LLM service. It handles just enough common commands
-// to make local testing of the SSH plumbing feel real, and falls back to a
-// generic "command not found" for anything else.
-//
-// This will be replaced (not extended) once the Manager client exists —
-// real command emulation should come from the LLM, not a growing switch
-// statement here.
 func StubResponder(sess Session, command string) string {
 	fields := strings.Fields(command)
 	if len(fields) == 0 {

@@ -1,8 +1,3 @@
-// Package sshhoneypot implements a fake interactive SSH server that accepts
-// any credentials, presents a believable shell prompt, and logs every
-// command an attacker types. Command handling is pluggable via the
-// ResponseFunc so this package has no knowledge of the LLM/Manager that will
-// eventually generate responses — for now it uses a static stub responder.
 package sshhoneypot
 
 import (
@@ -16,21 +11,9 @@ import (
 
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
+
+	"honeypot-node/internal/event"
 )
-
-type Event struct {
-	SessionID string
-	Timestamp time.Time
-	Type      string // "auth_attempt" | "command"
-	Input     string
-	Response  string
-	RemoteIP  string
-	User      string
-}
-
-type EventSink interface {
-	Handle(Event)
-}
 
 type ResponseFunc func(session Session, command string) string
 
@@ -46,7 +29,7 @@ type Config struct {
 	Hostname    string // fake hostname shown in the prompt, e.g. "prod-db-01"
 	HostKeyPath string // path to a persistent SSH host key (generated if missing)
 	BannerText  string // optional pre-auth SSH banner
-	Sink        EventSink
+	Sink        event.Sink
 	RespondFunc ResponseFunc
 	IdleTimeout time.Duration
 }
@@ -71,11 +54,11 @@ func New(cfg Config) (*Server, error) {
 		Banner:      cfg.BannerText,
 		IdleTimeout: cfg.IdleTimeout,
 		Handler:     s.handleSession,
-		// Accept every password — the point is to let them in and observe.
 		PasswordHandler: func(ctx ssh.Context, password string) bool {
-			s.emit(Event{
+			s.emit(event.Event{
 				SessionID: string(ctx.SessionID()),
 				Timestamp: time.Now(),
+				Protocol:  "ssh",
 				Type:      "auth_attempt",
 				Input:     fmt.Sprintf("user=%s password=%s", ctx.User(), password),
 				RemoteIP:  remoteIP(ctx.RemoteAddr()),
@@ -83,11 +66,11 @@ func New(cfg Config) (*Server, error) {
 			})
 			return true
 		},
-		// Accept public keys too, for attackers that skip password auth.
 		PublicKeyHandler: func(ctx ssh.Context, key ssh.PublicKey) bool {
-			s.emit(Event{
+			s.emit(event.Event{
 				SessionID: string(ctx.SessionID()),
 				Timestamp: time.Now(),
+				Protocol:  "ssh",
 				Type:      "auth_attempt",
 				Input:     fmt.Sprintf("user=%s pubkey_fingerprint=%s", ctx.User(), gossh.FingerprintSHA256(key)),
 				RemoteIP:  remoteIP(ctx.RemoteAddr()),
@@ -154,9 +137,10 @@ func (s *Server) handleSession(sess ssh.Session) {
 		response := s.cfg.RespondFunc(honeySess, cmd)
 		fmt.Fprintln(sess, response)
 
-		s.emit(Event{
+		s.emit(event.Event{
 			SessionID: honeySess.ID,
 			Timestamp: time.Now(),
+			Protocol:  "ssh",
 			Type:      "command",
 			Input:     cmd,
 			Response:  response,
@@ -168,7 +152,7 @@ func (s *Server) handleSession(sess ssh.Session) {
 	slog.Info("session ended", "session_id", honeySess.ID, "duration", time.Since(honeySess.Started))
 }
 
-func (s *Server) emit(e Event) {
+func (s *Server) emit(e event.Event) {
 	if s.cfg.Sink != nil {
 		s.cfg.Sink.Handle(e)
 	}
